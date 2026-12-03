@@ -17,6 +17,11 @@ on:
       - "tsconfig.base.json"
       - "vitest.config.ts"
   workflow_dispatch:
+    inputs:
+      verify_only:
+        description: Run tests and build without publishing to Railway
+        type: boolean
+        default: false
 
 concurrency:
   group: deploy-registry-api-production
@@ -27,7 +32,6 @@ jobs:
     name: Build and deploy registry API
     runs-on: ubuntu-latest
     env:
-      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
       RAILWAY_PROJECT_ID: d0179e2b-95d8-47cc-be7b-abc178a80948
       RAILWAY_SERVICE_ID: ca56cfa7-79a4-4fd1-8ef2-6a918cba40bb
       RAILWAY_ENVIRONMENT: production
@@ -78,11 +82,24 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Check deployment credentials
+        if: ${{ !inputs.verify_only }}
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+        run: |
+          if [ -z "$RAILWAY_TOKEN" ]; then
+            echo "RAILWAY_TOKEN secret is required to deploy the registry API."
+            exit 1
+          fi
+
       - name: Install Railway CLI
+        if: ${{ !inputs.verify_only }}
         run: npm install -g @railway/cli
 
       - name: Deploy to Railway
-        if: env.RAILWAY_TOKEN != ''
+        if: ${{ !inputs.verify_only }}
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
         run: >
           railway up
           --project "$RAILWAY_PROJECT_ID"
@@ -92,7 +109,7 @@ jobs:
           --message "Deploy registry API from ${GITHUB_SHA}"
 
       - name: Smoke test deployed registry API
-        if: env.RAILWAY_TOKEN != ''
+        if: ${{ !inputs.verify_only }}
         timeout-minutes: 15
         run: |
           set -euo pipefail
@@ -133,10 +150,4 @@ jobs:
           cat /tmp/registry-badge.headers 2>/dev/null || true
           echo "Badge response body:"
           head -n 20 /tmp/registry-badge.svg 2>/dev/null || true
-          exit 1
-
-      - name: Missing Railway token
-        if: env.RAILWAY_TOKEN == ''
-        run: |
-          echo "RAILWAY_TOKEN secret is required to deploy the registry API."
           exit 1
